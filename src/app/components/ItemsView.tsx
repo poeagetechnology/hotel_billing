@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Plus, Search, Edit2, Trash2, Check, X } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Check, X, ChefHat, Tags, CheckCircle2, Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { ITEM_CATEGORIES } from '../constants';
 import { addItem, deleteItem, subscribeToItems, updateItem } from '../hotelData';
+import { formatCurrency } from '../reporting';
 import type { Item } from '../types';
 
 export default function ItemsView() {
@@ -111,16 +112,58 @@ export default function ItemsView() {
     item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     item.category.toLowerCase().includes(searchQuery.toLowerCase())
   );
+  const availableItems = items.filter(item => item.available).length;
+  const unavailableItems = items.length - availableItems;
+  const categoryCount = new Set(items.map(item => item.category)).size;
+  const averagePrice = items.length
+    ? items.reduce((sum, item) => sum + item.price, 0) / items.length
+    : 0;
 
   return (
     <div className="p-8">
       <div className="mb-8">
+        <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/70 px-3 py-1 text-xs font-semibold text-slate-300">
+          <ChefHat className="h-3.5 w-3.5 text-amber-400" />
+          Menu Control
+        </div>
         <h2 className="text-3xl font-bold text-white mb-2">Menu Items</h2>
-        <p className="text-slate-400">Manage your restaurant menu and pricing</p>
+        <p className="text-slate-400">Manage pricing, availability, and category performance for billing</p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 text-white shadow-xl">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm text-slate-400">Total Items</p>
+            <ChefHat className="h-5 w-5 text-amber-400" />
+          </div>
+          <p className="text-2xl font-bold">{items.length}</p>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 text-white shadow-xl">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm text-slate-400">Categories</p>
+            <Tags className="h-5 w-5 text-blue-400" />
+          </div>
+          <p className="text-2xl font-bold">{categoryCount}</p>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 text-white shadow-xl">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm text-slate-400">Available</p>
+            <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+          </div>
+          <p className="text-2xl font-bold">{availableItems}</p>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 text-white shadow-xl">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm text-slate-400">Avg Price</p>
+            <Ban className="h-5 w-5 text-red-400" />
+          </div>
+          <p className="text-2xl font-bold">{formatCurrency(averagePrice)}</p>
+          <p className="mt-1 text-xs text-slate-500">{unavailableItems} unavailable</p>
+        </div>
       </div>
 
       {/* Add/Edit Item Form */}
-      <div className="bg-white rounded-xl p-6 shadow-xl mb-8">
+      <div className="bg-white rounded-2xl p-6 shadow-xl mb-8">
         <h3 className="font-semibold text-slate-800 mb-4">
           {editingId ? 'Edit Menu Item' : 'Add New Menu Item'}
         </h3>
@@ -204,9 +247,12 @@ export default function ItemsView() {
       </div>
 
       {/* Items Directory */}
-      <div className="bg-white rounded-xl p-6 shadow-xl">
+      <div className="bg-white rounded-2xl p-6 shadow-xl">
         <div className="flex items-center justify-between mb-6">
-          <h3 className="font-semibold text-slate-800">All Menu Items ({items.length})</h3>
+          <div>
+            <h3 className="font-semibold text-slate-800">All Menu Items ({filteredItems.length})</h3>
+            <p className="text-sm text-slate-500">Fast search and edit controls for POS availability</p>
+          </div>
 
           <div className="relative w-80">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />

@@ -14,7 +14,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { requireDb } from './firebase';
-import type { BillItem, Customer, Invoice, Item } from './types';
+import type { BillItem, Customer, Invoice, Item, OrderType, PaymentMethod, PaymentStatus } from './types';
 
 const COLLECTIONS = {
   items: 'items',
@@ -42,21 +42,69 @@ function customerFromDoc(snapshot: QueryDocumentSnapshot): Customer {
     phone: String(data.phone ?? snapshot.id),
     name: String(data.name ?? ''),
     email: String(data.email ?? ''),
+    address: String(data.address ?? ''),
+    gstin: String(data.gstin ?? ''),
   };
+}
+
+function normalizePaymentMethod(value: unknown): PaymentMethod {
+  const allowed: PaymentMethod[] = ['cash', 'upi', 'card', 'bank-transfer', 'wallet', 'mixed'];
+  return allowed.includes(value as PaymentMethod) ? (value as PaymentMethod) : 'cash';
+}
+
+function normalizePaymentStatus(value: unknown, balanceDue: number): PaymentStatus {
+  const allowed: PaymentStatus[] = ['paid', 'partial', 'unpaid'];
+
+  if (allowed.includes(value as PaymentStatus)) {
+    return value as PaymentStatus;
+  }
+
+  return balanceDue > 0 ? 'partial' : 'paid';
+}
+
+function normalizeOrderType(value: unknown): OrderType {
+  const allowed: OrderType[] = ['dine-in', 'takeaway', 'delivery', 'catering'];
+  return allowed.includes(value as OrderType) ? (value as OrderType) : 'dine-in';
 }
 
 function invoiceFromDoc(snapshot: QueryDocumentSnapshot): Invoice {
   const data = snapshot.data();
+  const items = (data.items ?? []) as BillItem[];
+  const subtotal = Number(data.subtotal ?? 0);
+  const lineDiscountTotal = Number(
+    data.lineDiscountTotal ??
+      items.reduce((sum, item) => sum + Math.max((item.price * item.quantity) - item.total, 0), 0)
+  );
+  const invoiceDiscount = Number(data.invoiceDiscount ?? 0);
+  const taxableAmount = Number(data.taxableAmount ?? Math.max(subtotal - invoiceDiscount, 0));
+  const tax = Number(data.tax ?? 0);
+  const roundOff = Number(data.roundOff ?? 0);
+  const grandTotal = Number(data.grandTotal ?? taxableAmount + tax + roundOff);
+  const amountPaid = Number(data.amountPaid ?? grandTotal);
+  const balanceDue = Number(data.balanceDue ?? Math.max(grandTotal - amountPaid, 0));
 
   return {
     id: snapshot.id,
     invoiceNumber: String(data.invoiceNumber ?? ''),
     date: String(data.date ?? ''),
     customer: data.customer as Customer,
-    items: (data.items ?? []) as BillItem[],
-    subtotal: Number(data.subtotal ?? 0),
-    tax: Number(data.tax ?? 0),
-    grandTotal: Number(data.grandTotal ?? 0),
+    items,
+    subtotal,
+    lineDiscountTotal,
+    invoiceDiscount,
+    taxableAmount,
+    tax,
+    roundOff,
+    grandTotal,
+    paymentMethod: normalizePaymentMethod(data.paymentMethod),
+    paymentStatus: normalizePaymentStatus(data.paymentStatus, balanceDue),
+    amountPaid,
+    balanceDue,
+    orderType: normalizeOrderType(data.orderType),
+    tableNumber: String(data.tableNumber ?? ''),
+    cashierName: String(data.cashierName ?? ''),
+    serverName: String(data.serverName ?? ''),
+    notes: String(data.notes ?? ''),
   };
 }
 

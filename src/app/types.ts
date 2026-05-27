@@ -3,6 +3,8 @@ export interface Customer {
   phone: string;
   name: string;
   email: string;
+  address?: string;
+  gstin?: string;
 }
 
 export interface Item {
@@ -23,6 +25,12 @@ export interface BillItem {
   total: number;
 }
 
+export type PaymentMethod = 'cash' | 'upi' | 'card' | 'bank-transfer' | 'wallet' | 'mixed';
+
+export type PaymentStatus = 'paid' | 'partial' | 'unpaid';
+
+export type OrderType = 'dine-in' | 'takeaway' | 'delivery' | 'catering';
+
 export interface Invoice {
   id: string;
   invoiceNumber: string;
@@ -30,6 +38,19 @@ export interface Invoice {
   customer: Customer;
   items: BillItem[];
   subtotal: number;
+  lineDiscountTotal?: number;
+  invoiceDiscount?: number;
+  taxableAmount?: number;
   tax: number;
+  roundOff?: number;
   grandTotal: number;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  amountPaid?: number;
+  balanceDue?: number;
+  orderType?: OrderType;
+  tableNumber?: string;
+  cashierName?: string;
+  serverName?: string;
+  notes?: string;
 }

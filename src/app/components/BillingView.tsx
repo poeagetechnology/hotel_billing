@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  CreditCard,
   Loader2,
   Minus,
+  NotebookPen,
   Plus,
   ReceiptText,
   Search,
@@ -11,10 +13,10 @@ import {
   UserRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { GST_RATE, HOTEL_INFO, ITEM_CATEGORIES } from '../constants';
+import { GST_RATE, HOTEL_INFO, ITEM_CATEGORIES, ORDER_TYPE_OPTIONS, PAYMENT_METHOD_OPTIONS, PAYMENT_STATUS_OPTIONS } from '../constants';
 import { addInvoice, saveCustomer, subscribeToCustomers, subscribeToItems } from '../hotelData';
 import { openInvoicePdfForPrint } from '../invoicePdf';
-import type { BillItem, Customer, Invoice, Item } from '../types';
+import type { BillItem, Customer, Invoice, Item, OrderType, PaymentMethod, PaymentStatus } from '../types';
 
 function createInvoiceNumber() {
   return `INV-${Date.now().toString().slice(-6)}`;
@@ -46,6 +48,16 @@ export default function BillingView() {
   const [loadingItems, setLoadingItems] = useState(true);
   const [savingInvoice, setSavingInvoice] = useState(false);
   const [draftInvoiceNumber, setDraftInvoiceNumber] = useState(createInvoiceNumber);
+  const [invoiceDiscount, setInvoiceDiscount] = useState(0);
+  const [roundOff, setRoundOff] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('paid');
+  const [amountPaid, setAmountPaid] = useState(0);
+  const [orderType, setOrderType] = useState<OrderType>('dine-in');
+  const [tableNumber, setTableNumber] = useState('');
+  const [cashierName, setCashierName] = useState('');
+  const [serverName, setServerName] = useState('');
+  const [notes, setNotes] = useState('');
 
   useEffect(() => {
     try {
@@ -121,8 +133,21 @@ export default function BillingView() {
     () => billItems.reduce((sum, item) => sum + item.total, 0),
     [billItems]
   );
-  const tax = subtotal * GST_RATE;
-  const grandTotal = subtotal + tax;
+  const lineDiscountTotal = useMemo(
+    () => billItems.reduce((sum, item) => sum + Math.max((item.price * item.quantity) - item.total, 0), 0),
+    [billItems]
+  );
+  const invoiceDiscountAmount = Math.min(Math.max(invoiceDiscount || 0, 0), subtotal);
+  const taxableAmount = Math.max(subtotal - invoiceDiscountAmount, 0);
+  const tax = taxableAmount * GST_RATE;
+  const grandTotal = Math.max(taxableAmount + tax + (roundOff || 0), 0);
+  const effectiveAmountPaid =
+    paymentStatus === 'paid'
+      ? grandTotal
+      : paymentStatus === 'unpaid'
+        ? 0
+        : Math.min(Math.max(amountPaid || 0, 0), grandTotal);
+  const balanceDue = Math.max(grandTotal - effectiveAmountPaid, 0);
   const cartQuantity = billItems.reduce((sum, item) => sum + item.quantity, 0);
 
   const addItemToBill = (item: Item) => {
@@ -207,6 +232,16 @@ export default function BillingView() {
     setItemSearch('');
     setActiveCategory('All');
     setDraftInvoiceNumber(createInvoiceNumber());
+    setInvoiceDiscount(0);
+    setRoundOff(0);
+    setPaymentMethod('cash');
+    setPaymentStatus('paid');
+    setAmountPaid(0);
+    setOrderType('dine-in');
+    setTableNumber('');
+    setCashierName('');
+    setServerName('');
+    setNotes('');
   };
 
   const generateInvoice = async () => {
@@ -223,8 +258,13 @@ export default function BillingView() {
       return;
     }
 
+    if (paymentStatus === 'partial' && effectiveAmountPaid <= 0) {
+      toast.error('Enter the amount received for a partial payment');
+      return;
+    }
+
     const confirmed = confirm(
-      `Confirm invoice ${draftInvoiceNumber} for ${normalizedName}?\n\nTotal: ${formatCurrency(grandTotal)}\n\nAfter saving, the PDF invoice will open with print options.`
+      `Confirm invoice ${draftInvoiceNumber} for ${normalizedName}?\n\nTotal: ${formatCurrency(grandTotal)}\nPaid: ${formatCurrency(effectiveAmountPaid)}\nDue: ${formatCurrency(balanceDue)}\n\nAfter saving, the PDF invoice will open with print options.`
     );
 
     if (!confirmed) {
@@ -250,8 +290,21 @@ export default function BillingView() {
       customer,
       items: billItems,
       subtotal,
+      lineDiscountTotal,
+      invoiceDiscount: invoiceDiscountAmount,
+      taxableAmount,
       tax,
+      roundOff,
       grandTotal,
+      paymentMethod,
+      paymentStatus,
+      amountPaid: effectiveAmountPaid,
+      balanceDue,
+      orderType,
+      tableNumber: tableNumber.trim(),
+      cashierName: cashierName.trim(),
+      serverName: serverName.trim(),
+      notes: notes.trim(),
     };
 
     setSavingInvoice(true);
@@ -280,11 +333,11 @@ export default function BillingView() {
     <div className="p-6 h-full">
       <div className="mb-5 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
-          <h2 className="text-3xl font-bold text-white mb-1">POS Billing</h2>
-          <p className="text-slate-400">Fast restaurant checkout with Firebase save and PDF invoice download</p>
+          <h2 className="text-3xl font-bold text-white mb-1">Smart POS Billing</h2>
+          <p className="text-slate-400">Counter-ready checkout with payments, order metadata, Firebase save, and PDF invoices</p>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 min-w-[520px]">
+        <div className="grid grid-cols-2 gap-3 xl:min-w-[620px] 2xl:grid-cols-4">
           <div className="bg-slate-900/70 border border-slate-800 rounded-xl px-4 py-3">
             <p className="text-xs text-slate-400">Invoice</p>
             <p className="font-semibold text-white">{draftInvoiceNumber}</p>
@@ -296,6 +349,10 @@ export default function BillingView() {
           <div className="bg-amber-700 rounded-xl px-4 py-3 text-white">
             <p className="text-xs text-amber-100">Payable</p>
             <p className="font-bold">{formatCurrency(grandTotal)}</p>
+          </div>
+          <div className="bg-slate-900/70 border border-slate-800 rounded-xl px-4 py-3">
+            <p className="text-xs text-slate-400">Balance Due</p>
+            <p className="font-semibold text-white">{formatCurrency(balanceDue)}</p>
           </div>
         </div>
       </div>
@@ -344,6 +401,66 @@ export default function BillingView() {
                 placeholder="Email optional"
                 className="w-full bg-slate-50 border border-slate-200 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 rounded-xl p-3 text-sm outline-none transition-all"
               />
+            </div>
+          </section>
+
+          <section className="bg-white rounded-2xl p-5 shadow-xl">
+            <div className="mb-4 flex items-center gap-2">
+              <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center">
+                <NotebookPen className="w-5 h-5 text-slate-700" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-slate-900">Order & Service Details</h3>
+                <p className="text-xs text-slate-500">Capture the details managers need in reports and audits</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+              <label className="text-sm font-medium text-slate-700">
+                Order Type
+                <select
+                  value={orderType}
+                  onChange={(e) => setOrderType(e.target.value as OrderType)}
+                  className="mt-1 w-full bg-slate-50 border border-slate-200 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 rounded-xl p-3 text-sm outline-none transition-all"
+                >
+                  {ORDER_TYPE_OPTIONS.map(option => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-sm font-medium text-slate-700">
+                Table / Token
+                <input
+                  type="text"
+                  value={tableNumber}
+                  onChange={(e) => setTableNumber(e.target.value)}
+                  placeholder="e.g., T-12, Parcel-08"
+                  className="mt-1 w-full bg-slate-50 border border-slate-200 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 rounded-xl p-3 text-sm outline-none transition-all"
+                />
+              </label>
+
+              <label className="text-sm font-medium text-slate-700">
+                Cashier
+                <input
+                  type="text"
+                  value={cashierName}
+                  onChange={(e) => setCashierName(e.target.value)}
+                  placeholder="Cashier name"
+                  className="mt-1 w-full bg-slate-50 border border-slate-200 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 rounded-xl p-3 text-sm outline-none transition-all"
+                />
+              </label>
+
+              <label className="text-sm font-medium text-slate-700">
+                Server
+                <input
+                  type="text"
+                  value={serverName}
+                  onChange={(e) => setServerName(e.target.value)}
+                  placeholder="Server optional"
+                  className="mt-1 w-full bg-slate-50 border border-slate-200 focus:border-amber-600 focus:ring-1 focus:ring-amber-600 rounded-xl p-3 text-sm outline-none transition-all"
+                />
+              </label>
             </div>
           </section>
 
@@ -517,18 +634,127 @@ export default function BillingView() {
               </div>
             )}
 
+            <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <div className="mb-4 flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center">
+                  <CreditCard className="w-4 h-4 text-amber-700" />
+                </div>
+                <div>
+                  <h4 className="font-semibold text-slate-900">Payment Controls</h4>
+                  <p className="text-xs text-slate-500">Discounts, round-off, and payment follow-up</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-xs font-medium text-slate-600">
+                  Bill Discount (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={invoiceDiscount}
+                    onChange={(e) => setInvoiceDiscount(parseFloat(e.target.value) || 0)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600"
+                  />
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  Round Off (₹)
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={roundOff}
+                    onChange={(e) => setRoundOff(parseFloat(e.target.value) || 0)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600"
+                  />
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  Payment Method
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600"
+                  >
+                    {PAYMENT_METHOD_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-medium text-slate-600">
+                  Payment Status
+                  <select
+                    value={paymentStatus}
+                    onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600"
+                  >
+                    {PAYMENT_STATUS_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {paymentStatus === 'partial' && (
+                <label className="mt-3 block text-xs font-medium text-slate-600">
+                  Amount Received (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    max={grandTotal}
+                    step="0.01"
+                    value={amountPaid}
+                    onChange={(e) => setAmountPaid(parseFloat(e.target.value) || 0)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600"
+                  />
+                </label>
+              )}
+
+              <label className="mt-3 block text-xs font-medium text-slate-600">
+                Notes
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Special request, delivery reference, or payment remark"
+                  className="mt-1 h-20 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600"
+                />
+              </label>
+            </div>
+
             <div className="mt-5 border-t border-slate-200 pt-4 space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-slate-600">Subtotal</span>
                 <span className="font-medium text-slate-800">{formatCurrency(subtotal)}</span>
               </div>
               <div className="flex justify-between text-sm">
+                <span className="text-slate-600">Line Discounts</span>
+                <span className="font-medium text-slate-800">-{formatCurrency(lineDiscountTotal)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-600">Bill Discount</span>
+                <span className="font-medium text-slate-800">-{formatCurrency(invoiceDiscountAmount)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-600">Taxable Amount</span>
+                <span className="font-medium text-slate-800">{formatCurrency(taxableAmount)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
                 <span className="text-slate-600">GST ({GST_RATE * 100}%)</span>
                 <span className="font-medium text-slate-800">{formatCurrency(tax)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-600">Round Off</span>
+                <span className="font-medium text-slate-800">{formatCurrency(roundOff || 0)}</span>
               </div>
               <div className="flex justify-between pt-3 border-t border-slate-200">
                 <span className="font-bold text-slate-900">Grand Total</span>
                 <span className="font-bold text-amber-700 text-2xl">{formatCurrency(grandTotal)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-600">Amount Paid</span>
+                <span className="font-semibold text-green-700">{formatCurrency(effectiveAmountPaid)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-600">Balance Due</span>
+                <span className="font-semibold text-red-700">{formatCurrency(balanceDue)}</span>
               </div>
             </div>
 

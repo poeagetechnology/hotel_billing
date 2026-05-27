@@ -1,5 +1,14 @@
 import type { jsPDF as JsPDF } from 'jspdf';
 import { HOTEL_INFO } from './constants';
+import {
+  getInvoiceAmountPaid,
+  getInvoiceBalanceDue,
+  getInvoiceDiscountTotal,
+  getInvoicePaymentStatus,
+  getInvoiceTaxableAmount,
+  getOrderTypeLabel,
+  getPaymentMethodLabel,
+} from './reporting';
 import type { Invoice } from './types';
 
 function formatCurrency(amount: number) {
@@ -53,7 +62,18 @@ async function createInvoicePdf(invoice: Invoice) {
     doc.text(`Email: ${invoice.customer.email}`, 14, y + 21);
   }
 
-  y += 34;
+  doc.setFont('helvetica', 'bold');
+  doc.text('Order', 110, y);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`Type: ${getOrderTypeLabel(invoice.orderType)}`, 110, y + 7);
+  if (invoice.tableNumber) {
+    doc.text(`Table/Token: ${invoice.tableNumber}`, 110, y + 14);
+  }
+  if (invoice.cashierName) {
+    doc.text(`Cashier: ${invoice.cashierName}`, 110, y + 21);
+  }
+
+  y += 40;
   doc.setFillColor(15, 23, 42);
   doc.rect(14, y, 181, 9, 'F');
   doc.setTextColor(255, 255, 255);
@@ -101,17 +121,33 @@ async function createInvoicePdf(invoice: Invoice) {
   y += 4;
   drawRightAligned(doc, 'Subtotal', formatCurrency(invoice.subtotal), y);
   y += 8;
+  const discountTotal = getInvoiceDiscountTotal(invoice);
+  if (discountTotal > 0) {
+    drawRightAligned(doc, 'Discounts', `- ${formatCurrency(discountTotal)}`, y);
+    y += 8;
+  }
+  drawRightAligned(doc, 'Taxable Amount', formatCurrency(getInvoiceTaxableAmount(invoice)), y);
+  y += 8;
   drawRightAligned(doc, 'GST', formatCurrency(invoice.tax), y);
   y += 9;
+  if (invoice.roundOff) {
+    drawRightAligned(doc, 'Round Off', formatCurrency(invoice.roundOff), y);
+    y += 8;
+  }
   doc.setDrawColor(226, 232, 240);
   doc.line(140, y - 5, 195, y - 5);
   doc.setFontSize(12);
   drawRightAligned(doc, 'Grand Total', formatCurrency(invoice.grandTotal), y);
+  y += 9;
+  doc.setFontSize(10);
+  drawRightAligned(doc, `Paid (${getPaymentMethodLabel(invoice.paymentMethod)})`, formatCurrency(getInvoiceAmountPaid(invoice)), y);
+  y += 8;
+  drawRightAligned(doc, `Balance (${getInvoicePaymentStatus(invoice)})`, formatCurrency(getInvoiceBalanceDue(invoice)), y);
 
   y += 18;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
-  doc.text('Thank you for dining with us.', 14, y);
+  doc.text(invoice.notes ? `Note: ${invoice.notes}` : 'Thank you for dining with us.', 14, y);
 
   return doc;
 }
